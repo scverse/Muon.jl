@@ -5,11 +5,11 @@ default_stages:
 minimum_pre_commit_version: 2.16.0
 repos:
   - repo: https://github.com/domluna/JuliaFormatter.jl
-    rev: v2.14.12
+    rev: 44aa861bd2e9a86af77556d5f187b3570b4e4c7c  # frozen: v2.14.12
     hooks:
       - id: julia-formatter
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       - id: detect-private-key
       - id: check-ast
@@ -31,7 +31,7 @@ repos:
         language: fail
         files: '.*\.rej$'
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.33.1
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
     hooks:
     - id: zizmor
       args: [--no-progress, --fix]
