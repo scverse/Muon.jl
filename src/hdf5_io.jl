@@ -2,6 +2,8 @@ create_group(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString) = HDF5.
 
 delete_object(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString) = HDF5.delete_object(parent, name)
 
+object_name(obj::Union{HDF5.File, HDF5.Group, HDF5.Dataset}) = HDF5.name(obj)
+
 datatype(t::Type) = HDF5.datatype(t)
 function datatype(::Type{T}) where {T <: AbstractString}
     strdtype = HDF5.API.h5t_copy(HDF5.API.H5T_C_S1)

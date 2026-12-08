@@ -6,7 +6,7 @@ function read_dataframe(tablegroup::Group; separate_index=true, kwargs...)
         rownames = read_auto(tablegroup[indexdsetname])[1]
 
         if Missing <: eltype(rownames)
-            @warn "Dataframe index for data frame $(HDF5.name(tablegroup)) contains missing values. This is untested and may lead to surprising behavior."
+            @warn "Dataframe index for data frame $(object_name(tablegroup)) contains missing values. This is untested and may lead to surprising behavior."
         end
     else
         rownames = nothing
@@ -17,7 +17,7 @@ function read_dataframe(tablegroup::Group; separate_index=true, kwargs...)
     for col ∈ columns
         column = read_matrix(tablegroup[col])
         if sum(size(column) .> 1) > 1
-            @warn "column $col has more than 1 dimension for data frame $(HDF5.name(tablegroup)), skipping"
+            @warn "column $col has more than 1 dimension for data frame $(object_name(tablegroup)), skipping"
         end
         df[!, col] = column
     end
@@ -121,10 +121,6 @@ function read_nullable_boolean_array(f::Group, kwargs...)
     return [m ? missing : v!=0 for (m, v) ∈ zip(mask, values)]
 end
 
-function read_dict_of_matrices(f::Group; kwargs...)
-    return Dict{String, AbstractArray{<:Number}}(key => read_matrix(f[key]; kwargs...) for key ∈ keys(f))
-end
-
 function read_auto(f::Dataset; kwargs...)
     if has_attribute(f, "encoding-type")
         enctype = read_attribute(f, "encoding-type")
@@ -153,7 +149,7 @@ function read_auto(f::Group; kwargs...)
             error("unknown encoding $enctype")
         end
     else
-        return read_dict_of_mixed(f; kwargs...), nothing
+        return read_dict_of_mixed_0_1_0(f; kwargs...), nothing
     end
 end
 
@@ -175,8 +171,22 @@ function read_dict_of_mixed(f::Group; kwargs...)
             Dict,
         },
     }()
-    for k ∈ keys(f)
-        ret[k] = read_auto(f[k]; kwargs...)[1] # assume data frames are properly aligned, so we can discard rownames
+    encversion = read_attribute(f, "encoding-version")
+    if encversion == "0.1.0"
+        for k ∈ keys(f)
+            ret[k] = read_auto(f[k]; kwargs...)[1] # assume data frames are properly aligned, so we can discard rownames
+        end
+    elseif encversion == "0.2.0"
+        if has_attribute(f, "dict:keys")
+            keys = read_attribute(f, "dict:keys")
+        else
+            keys = read_auto(f["keys"])
+        end
+        for (i, k) ∈ enumerate(keys)
+            ret[k] = read_auto(f["item_$(i - 1)"]; kwargs...)[1] # assume data frames are properly aligned, so we can discard rownames
+        end
+    else
+        error("unknown encoding version $encversion for dict encoding")
     end
     return ret
 end
@@ -204,10 +214,13 @@ function write_impl(parent::Group, name::AbstractString, data::AbstractDict{<:Ab
     if length(data) > 0
         g = create_group(parent, name)
         write_attribute(g, "encoding-type", "dict")
-        write_attribute(g, "encoding-version", "0.1.0")
-        for (key, val) ∈ data
-            write_impl(g, key, val; kwargs...)
+        write_attribute(g, "encoding-version", "0.2.0")
+        keys = Vector{keytype(data)}(undef, length(data))
+        for (i, (key, val)) ∈ enumerate(data)
+            write_impl(g, "item_$(i - 1)", val; kwargs...)
+            keys[i] = key
         end
+        write_attribute(g, "dict:keys", keys)
     end
 end
 

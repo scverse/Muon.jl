@@ -1,4 +1,5 @@
 abstract type AbstractAlignedMapping{T <: Tuple, K, V} <: AbstractDict{K, V} end
+abstract type BackedAlignedMapping{T <: Tuple} <: AbstractAlignedMapping{T, String, AbstractArray{<:Number}} end
 
 struct AlignedMapping{T <: Tuple, K, R, D, V} <: AbstractAlignedMapping{T, K, V}
     ref::R # any type as long as it supports size()
@@ -15,25 +16,61 @@ struct AlignedMapping{T <: Tuple, K, R, D, V} <: AbstractAlignedMapping{T, K, V}
     end
 end
 
-mutable struct BackedAlignedMapping{T <: Tuple, G <: Group, R} <:
-               AbstractAlignedMapping{T, String, AbstractArray{<:Number}}
+mutable struct BackedAlignedMapping_0_1_0{T <: Tuple, G <: Group, R} <: BackedAlignedMapping{T}
+    ref::R
+    d::Union{G, Nothing}
+
+    function BackedAlignedMapping_0_1_0{T}(r, g) where {T <: Tuple}
+        for k ∈ keys(g)
+            checkdim(T, backed_matrix(g[k]), r, k)
+        end
+        return new{T, typeof(g), typeof(r)}(r, g)
+    end
+end
+
+mutable struct BackedAlignedMapping_0_2_0{T <: Tuple, G <: Group, R} <: BackedAlignedMapping{T}
     ref::R
     d::Union{G, Nothing}
     parent::Union{G, Nothing}
     path::Union{String, Nothing}
+    keys::Dict{String, UInt16}
 
-    function BackedAlignedMapping{T}(r, g) where {T <: Tuple}
-        for k ∈ keys(g)
-            checkdim(T, backed_matrix(g[k]), r, k)
-        end
-        return new{T, typeof(g), typeof(r)}(r, g, nothing, nothing)
-    end
-    function BackedAlignedMapping{T}(r, parent::Group, path::String) where {T <: Tuple}
-        if haskey(parent, path)
-            return BackedAlignedMapping{T}(r, parent[path])
+    function BackedAlignedMapping_0_2_0{T}(r, g) where {T <: Tuple}
+        if has_attribute(g, "dict:keys")
+            keys = read_attribute(g, "dict:keys")
         else
-            return new{T, typeof(parent), typeof(r)}(r, nothing, parent, path)
+            keys = read_auto(g, "keys")
         end
+        for (i, k) ∈ enumerate(keys)
+            checkdim(T, backed_matrix(g["item_$(string(i - 1))"]), r, k)
+        end
+        return new{T, typeof(g), typeof(r)}(r, g, nothing, nothing, Dict((k => UInt16(i)) for (i, k) ∈ enumerate(keys)))
+    end
+    function BackedAlignedMapping_0_2_0{T}(r, parent::Group, path::String) where {T <: Tuple}
+        if haskey(parent, path)
+            return BackedAlignedMapping_0_2_0{T}(r, parent[path])
+        else
+            return new{T, typeof(parent), typeof(r)}(r, nothing, parent, path, Dict{String, UInt16}())
+        end
+    end
+end
+
+function BackedAlignedMapping{T}(r, g::Group) where {T <: Tuple}
+    if has_attribute(g, "encoding-type") &&
+       read_attribute(g, "encoding-type") == "dict" &&
+       has_attribute(g, "encoding-version") &&
+       read_attribute(g, "encoding-version") == "0.2.0"
+        return BackedAlignedMapping_0_2_0{T}(r, g)
+    else
+        return BackedAlignedMapping_0_1_0{T}(r, g)
+    end
+end
+
+function BackedAlignedMapping{T}(r, parent::Group, path::String) where {T <: Tuple}
+    if haskey(parent, path)
+        return BackedAlignedMapping{T}(r, parent[path])
+    else
+        return BackedAlignedMapping_0_2_0{T}(r, parent, path)
     end
 end
 
@@ -50,6 +87,10 @@ function checkdim(::Type{T}, v, ref, k) where {T <: Tuple}
         end
     end
 end
+
+disk_key(d::BackedAlignedMapping_0_2_0, k) = "item_$(string(d.keys[k] - 1))"
+backed_matrix(d::BackedAlignedMapping_0_1_0, k) = backed_matrix(d.d[k])
+backed_matrix(d::BackedAlignedMapping_0_2_0, k) = backed_matrix(d.d[disk_key(d, k)])
 
 # @forward from ReusePatterns.jl doesn't work here because it also tries to forward methods from
 # packages that we're not using, e.g. Serialization. This results in
@@ -101,59 +142,86 @@ AlignedMapping{T, K}(ref, ::Nothing) where {T, K} = AlignedMapping{T, K}(ref)
 AlignedMapping{T, K, D}(ref) where {T, K, D} = AlignedMapping{T, K, D}(ref, Dict{K, AbstractMatrix{<:Number}}())
 AlignedMapping{T, K, D}(ref, ::Nothing) where {T, K, D} = AlignedMapping{T, K, D}(ref)
 
-Base.delete!(d::BackedAlignedMapping, k) = !isnothing(d.d) && delete_object(d.d, k)
-function Base.empty!(d::BackedAlignedMapping)
+Base.haskey(d::BackedAlignedMapping_0_1_0, key) = haskey(d.d, key)
+Base.haskey(d::BackedAlignedMapping_0_2_0, key) = isnothing(d.d) ? false : haskey(d.keys, key)
+
+Base.delete!(d::BackedAlignedMapping_0_1_0, k) = delete_object(d.d, k)
+Base.delete!(d::BackedAlignedMapping_0_2_0, k) = !isnothing(d.d) && delete_object(d.d, disk_key(d, k))
+
+function Base.empty!(d::Union{BackedAlignedMapping_0_1_0, BackedAlignedMapping_0_2_0})
     if !isnothing(d.d)
         for k ∈ keys(d.d)
             delete_object(d.d, k)
         end
     end
 end
-Base.getindex(d::BackedAlignedMapping, key) = isnothing(d.d) ? throw(KeyError(key)) : backed_matrix(d.d[key])
-Base.get(d::BackedAlignedMapping, key, default) =
-    isnothing(d.d) || !haskey(d.d, key) ? default : backed_matrix(d.d[key])
-Base.get(default::Base.Callable, d::BackedAlignedMapping, key) =
-    isnothing(d.d) || !haskey(d.d, key) ? default() : backed_matrix(d.d[key])
-Base.haskey(d::BackedAlignedMapping, key) = isnothing(d.d) ? false : haskey(d.d, key)
-Base.isempty(d::BackedAlignedMapping) = isnothing(d.d) ? true : isempty(d.d)
-function Base.iterate(d::BackedAlignedMapping{T, G}, i=nothing) where {T, G <: Union{HDF5.File, HDF5.Group}}
+
+Base.getindex(d::BackedAlignedMapping_0_1_0, key) = backed_matrix(d, key)
+Base.getindex(d::BackedAlignedMapping_0_2_0, key) = isnothing(d.d) ? throw(KeyError(key)) : backed_matrix(d, key)
+
+Base.get(d::BackedAlignedMapping, key, default) = !haskey(d, key) ? default : backed_matrix(d, key)
+Base.get(default::Base.Callable, d::BackedAlignedMapping, key) = !haskey(d, key) ? default() : backed_matrix(d, key)
+
+Base.isempty(d::BackedAlignedMapping_0_1_0) = isempty(d.d)
+Base.isempty(d::BackedAlignedMapping_0_2_0) = isnothing(d.d) ? true : isempty(d.d)
+
+function Base.iterate(d::BackedAlignedMapping_0_1_0{T, G}, i=nothing) where {T, G <: Union{HDF5.File, HDF5.Group}}
+    next = isnothing(i) ? iterate(d.d) : iterate(d.d, i)
+    return isnothing(next) ? next : (hdf5_object_name(next[1]) => backed_matrix(next[1]), next[2])
+end
+function Base.iterate(d::BackedAlignedMapping_0_1_0{T, G}, i=nothing) where {T, G <: ZGroup}
+    next = iterate(d.d, i)
+    return isnothing(next) ? next : (next[1][1] => backed_matrix(next[1][2]), next[2])
+end
+function Base.iterate(d::BackedAlignedMapping_0_2_0, i=nothing)
     if isnothing(d.d)
         return nothing
     else
-        next = iterate(d.d, i)
-        return isnothing(next) ? next : (hdf5_object_name(next[1]) => backed_matrix(next[1]), next[2])
-    end
-end
-function Base.iterate(d::BackedAlignedMapping{T, G}, i=nothing) where {T, G <: ZGroup}
-    if (isnothing(d.d))
-        return nothing
-    else
-        next = iterate(d.d, i)
-        return isnothing(next) ? next : (next[1][1] => backed_matrix(next[1][2]), next[2])
+        next = isnothing(i) ? iterate(d.keys) : iterate(d.keys, i)
+        return isnothing(next) ? next : (next[1].first => backed_matrix(d, next[1].first), next[2])
     end
 end
 
-Base.length(d::BackedAlignedMapping) = isnothing(d.d) ? 0 : length(d.d)
-function Base.pop!(d::BackedAlignedMapping)
-    if isnothing(d.d)
+Base.length(d::BackedAlignedMapping_0_1_0) = length(d.d)
+Base.length(d::BackedAlignedMapping_0_2_0) = length(d.keys)
+
+function Base.pop!(d::BackedAlignedMapping_0_1_0)
+    obj = iterate(d.d)[1]
+    mat = read_matrix(obj)
+    delete_object(obj)
+    return mat
+end
+function Base.pop!(d::BackedAlignedMapping_0_2_0)
+    if isnothing(d.d) || length(d.keys) == 0
         throw(ArgumentError("dict must be non-empty"))
     else
-        obj = iterate(d.d)[1]
+        key = iterate(d.keys)[1].first
+        obj = d.d[disk_key(d, key)]
         mat = read_matrix(obj)
         delete_object(obj)
+        delete!(d.keys, key)
         return mat
     end
 end
-function Base.pop!(d::BackedAlignedMapping, k)
+
+function Base.pop!(d::BackedAlignedMapping_0_1_0, k)
+    obj = d.d[k]
+    mat = read_matrix(obj)
+    delete_object(obj)
+    return mat
+end
+function Base.pop!(d::BackedAlignedMapping_0_2_0, k)
     if isnothing(d.d)
         throw(ArgumentError("dict must be non-empty"))
     else
-        obj = d.d[k]
+        obj = d.d[disk_key(d, k)]
         mat = read_matrix(obj)
         delete_object(obj)
+        delete!(d.keys, k)
         return mat
     end
 end
+
 function Base.pop!(d::BackedAlignedMapping, k, default)
     try
         return pop!(d, k)
@@ -165,12 +233,23 @@ function Base.pop!(d::BackedAlignedMapping, k, default)
         end
     end
 end
-function Base.setindex!(d::BackedAlignedMapping{T}, v::AbstractArray, k) where {T}
+
+function Base.setindex!(d::BackedAlignedMapping_0_1_0{T}, v::AbstractArray, k) where {T}
+    checkdim(T, v, d.ref, k)
+    write_attr(d.d, k, v)
+end
+function Base.setindex!(d::BackedAlignedMapping_0_2_0{T}, v::AbstractArray, k) where {T}
     checkdim(T, v, d.ref, k)
     if isnothing(d.d)
-        d.d = create_group(d.parent, d.path)
+        d.keys[k] = length(d) + 1
+        write_attr(d.parent, d.path, Dict(disk_key(d, k) => v))
+        d.d = d.parent[d.path]
+    else
+        if !haskey(d.keys, k)
+            d.keys[k] = length(d) + 1
+        end
+        write_attr(d.d, disk_key(d, k), v)
     end
-    write_attr(d.d, k, v)
 end
 
 function copy_subset(src::AbstractAlignedMapping{T}, dst::AbstractAlignedMapping, I, J) where {T <: Tuple}

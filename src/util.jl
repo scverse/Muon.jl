@@ -8,7 +8,7 @@ function Base.sort!(idx::AbstractArray, vals::AbstractArray...)
     end
 end
 
-backed_matrix(obj::Union{Group}) = SparseDataset(obj)
+backed_matrix(obj::Group) = SparseDataset(obj)
 backed_matrix(obj::Dataset) = TransposedDataset(obj)
 
 function hdf5_object_name(obj::Union{HDF5.File, HDF5.Group, HDF5.Dataset})

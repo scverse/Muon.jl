@@ -24,6 +24,8 @@ function delete_object(parent::ZGroup, name::AbstractString)
     end
 end
 
+object_name(obj::Union{ZArray, ZGroup}) = obj.path
+
 is_compound(arr::ZArray) = false
 is_bool(arr::ZArray) = eltype(arr) == Bool
 

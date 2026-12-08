@@ -69,7 +69,7 @@ mutable struct MuData <: AbstractMuData
 
     axis::UInt8
 
-    function MuData(file::Union{HDF5.File, HDF5.Group, ZGroup}, backed=false, checkversion=true)
+    function MuData(file::Group, backed=false, checkversion=true)
         if checkversion
             if !has_attribute(file, "encoding-type")
                 @warn "This file was not created by muon, we can't guarantee that everything will work correctly"
@@ -91,11 +91,11 @@ mutable struct MuData <: AbstractMuData
             StrAlignedMapping{Tuple{1 => 1}}(mdata, haskey(file, "obsm") ? read_dict_of_mixed(file["obsm"]) : nothing)
         mdata.obsp = StrAlignedMapping{Tuple{1 => 1, 2 => 1}, false}(
             mdata,
-            haskey(file, "obsp") ? read_dict_of_matrices(file["obsp"]) : nothing,
+            haskey(file, "obsp") ? read_dict_of_mixed(file["obsp"]) : nothing,
         )
         mdata.obsmap = StrAlignedMapping{Tuple{1 => 1}, false}(
             mdata,
-            haskey(file, "obsmap") ? read_dict_of_matrices(file["obsmap"]) : nothing,
+            haskey(file, "obsmap") ? read_dict_of_mixed(file["obsmap"]) : nothing,
         )
 
         # Variables
@@ -103,11 +103,11 @@ mutable struct MuData <: AbstractMuData
             StrAlignedMapping{Tuple{1 => 2}}(mdata, haskey(file, "varm") ? read_dict_of_mixed(file["varm"]) : nothing)
         mdata.varp = StrAlignedMapping{Tuple{1 => 2, 2 => 2}, false}(
             mdata,
-            haskey(file, "varp") ? read_dict_of_matrices(file["varp"]) : nothing,
+            haskey(file, "varp") ? read_dict_of_mixed(file["varp"]) : nothing,
         )
         mdata.varmap = StrAlignedMapping{Tuple{1 => 2}, false}(
             mdata,
-            haskey(file, "varmap") ? read_dict_of_matrices(file["varmap"]) : nothing,
+            haskey(file, "varmap") ? read_dict_of_mixed(file["varmap"]) : nothing,
         )
 
         # unstructured
@@ -144,8 +144,8 @@ mutable struct MuData <: AbstractMuData
         obs_names::Union{AbstractVector{<:AbstractString}, Nothing}=nothing,
         var::Union{DataFrame, Nothing}=nothing,
         var_names::Union{AbstractVector{<:AbstractString}, Nothing}=nothing,
-        obsm::Union{AbstractDict{<:AbstractString, <:Union{<:AbstractArray{<:Number}, DataFrame}}, Nothing}=nothing,
-        varm::Union{AbstractDict{<:AbstractString, <:Union{<:AbstractArray{<:Number}, DataFrame}}, Nothing}=nothing,
+        obsm::Union{AbstractDict{<:AbstractString, <:Union{AbstractArray{<:Number}, DataFrame}}, Nothing}=nothing,
+        varm::Union{AbstractDict{<:AbstractString, <:Union{AbstractArray{<:Number}, DataFrame}}, Nothing}=nothing,
         obsp::Union{AbstractDict{<:AbstractString, <:AbstractMatrix{<:Number}}, Nothing}=nothing,
         varp::Union{AbstractDict{<:AbstractString, <:AbstractMatrix{<:Number}}, Nothing}=nothing,
         obsmap::Union{AbstractDict{<:AbstractString, <:AbstractVector{<:Integer}}, Nothing}=nothing,

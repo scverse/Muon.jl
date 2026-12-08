@@ -24,7 +24,7 @@ zarrfile = zgroup(tempname())
             (1, "numeric-scalar", "0.2.0"),
             (1.0, "numeric-scalar", "0.2.0"),
             (true, "numeric-scalar", "0.2.0"),
-            (Dict("a" => 1), "dict", "0.1.0"),
+            (Dict("a" => 1), "dict", "0.2.0"),
             ([1, 2, missing, 3], "nullable-integer", "0.1.0"),
             ([true, false, missing, true], "nullable-boolean", "0.1.0"),
             (["abc", missing, "def", "fgh"], "nullable-string-array", "0.1.0"),

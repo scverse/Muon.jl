@@ -78,7 +78,7 @@ mutable struct AnnData <: AbstractAnnData
             StrAlignedMapping{Tuple{1 => 1}}(adata, haskey(file, "obsm") ? read_dict_of_mixed(file["obsm"]) : nothing)
         adata.obsp = StrAlignedMapping{Tuple{1 => 1, 2 => 1}, false}(
             adata,
-            haskey(file, "obsp") ? read_dict_of_matrices(file["obsp"]) : nothing,
+            haskey(file, "obsp") ? read_dict_of_mixed(file["obsp"]) : nothing,
         )
 
         # Variables
@@ -86,7 +86,7 @@ mutable struct AnnData <: AbstractAnnData
             StrAlignedMapping{Tuple{1 => 2}}(adata, haskey(file, "varm") ? read_dict_of_mixed(file["varm"]) : nothing)
         adata.varp = StrAlignedMapping{Tuple{1 => 2, 2 => 2}, false}(
             adata,
-            haskey(file, "varp") ? read_dict_of_matrices(file["varp"]) : nothing,
+            haskey(file, "varp") ? read_dict_of_mixed(file["varp"]) : nothing,
         )
 
         # X
@@ -96,7 +96,7 @@ mutable struct AnnData <: AbstractAnnData
         if !backed
             adata.layers = StrAlignedMapping{Tuple{1 => 1, 2 => 2}, false}(
                 adata,
-                haskey(file, "layers") ? read_dict_of_matrices(file["layers"]) : nothing,
+                haskey(file, "layers") ? read_dict_of_mixed(file["layers"]) : nothing,
             )
         else
             adata.layers = BackedAlignedMapping{Tuple{1 => 1, 2 => 2}}(adata, adata.file, "layers")
