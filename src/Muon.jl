@@ -15,7 +15,7 @@ using PooledArrays
 using FillArrays
 using DataStructures
 using OrderedCollections
-using FileIO
+import FileIO
 using Preferences
 
 using Compat

@@ -16,30 +16,27 @@ function hdf5_object_name(obj::Union{HDF5.File, HDF5.Group, HDF5.Dataset})
     return name[(last(findlast("/", name)) + 1):end]
 end
 
-function find_unique_colnames(mdata::MuData, property::Symbol, ncols::Unsigned)
+function find_unique_colnames(colnames::AbstractSet{<:AbstractString}, ncols::Unsigned)
     nchars = 16
     allunique = false
-    local colnames::Vector{String}
+    local unique_colnames::Set{String}
     while !allunique
-        colnames = [randstring(nchars) for _ ∈ 1:ncols]
-        allunique = length(Set(colnames)) == ncols
+        unique_colnames = Set(randstring(nchars) for _ ∈ 1:ncols)
+        allunique = length(unique_colnames) == ncols && isempty(unique_colnames ∩ colnames)
         nchars *= 2
     end
+    return unique_colnames
+end
 
-    it = Iterators.flatten(((mdata,), values(mdata.mod)))
-    for (i, colname) ∈ enumerate(colnames)
-        finished = false
-        while !finished
-            for ad ∈ it
-                if columnindex(getproperty(ad, property), colname) > 0
-                    colnames[i] = "_" * colname
-                    break
-                end
-            end
-            finished = true
-        end
-    end
-    return colnames
+function find_unique_colnames(mdata::AbstractMuData, property::Symbol, ncols::Unsigned)
+    return find_unique_colnames(
+        Set(
+            Iterators.flatten(
+                Iterators.map(x -> names(getproperty(x, property)), Iterators.flatten(((mdata,), values(mdata.mod)))),
+            ),
+        ),
+        ncols,
+    )
 end
 
 function index_duplicates(idx::AbstractArray{T}) where {T}
@@ -126,4 +123,20 @@ function duplicateindices(v::Muon.Index{T, I}) where {T <: AbstractString, I <: 
 
     filter!(x -> length(last(x)) > 1, varnames)
     varnames
+end
+
+function write_metadata(parent::Group, adata::Union{<:AbstractAnnData, <:AbstractMuData}; compress::UInt8=0x9)
+    for attrname ∈ (:obs, :var)
+        df = disallowmissing(getproperty(adata, attrname), error=false)
+        index = getproperty(adata, Symbol(string(attrname) * "_names"))
+        if "index" ∈ metadatakeys(df)
+            deletemetadata!(df, "index")
+        end
+        write_attr(parent, string(attrname), df, fallbackindex=index, compress=compress)
+    end
+    write_attr(parent, "obsm", adata.obsm, compress=compress)
+    write_attr(parent, "obsp", adata.obsp, compress=compress)
+    write_attr(parent, "varm", adata.varm, compress=compress)
+    write_attr(parent, "varp", adata.varp, compress=compress)
+    write_attr(parent, "uns", adata.uns, compress=compress)
 end

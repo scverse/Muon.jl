@@ -82,9 +82,17 @@ mutable struct MuData <: AbstractMuData
 
         # this needs to go first because it's used by size() and size()
         # is used for dimensionalty checks
-        mdata.obs, obs_names = read_dataframe(file["obs"])
-        mdata.var, var_names = read_dataframe(file["var"])
-        mdata.obs_names, mdata.var_names = Index(obs_names), Index(var_names)
+        obs = read_dataframe(file["obs"])
+        obs_names_col = metadata(obs, "index")
+        deletemetadata!(obs, "index")
+        mdata.obs = obs[!, Not(obs_names_col)]
+        mdata.obs_names = Index(obs[!, obs_names_col])
+
+        var = read_dataframe(file["var"])
+        var_names_col = metadata(var, "index")
+        deletemetadata!(var, "index")
+        mdata.var = var[!, Not(var_names_col)]
+        mdata.var_names = Index(var[!, var_names_col])
 
         # Observations
         mdata.obsm =
@@ -111,7 +119,7 @@ mutable struct MuData <: AbstractMuData
         )
 
         # unstructured
-        mdata.uns = haskey(file, "uns") ? read_dict_of_mixed(file["uns"], separate_index=false) : Dict{String, Any}()
+        mdata.uns = haskey(file, "uns") ? read_dict_of_mixed(file["uns"]) : Dict{String, Any}()
 
         mdata.axis = has_attribute(file, "axis") ? read_attribute(file, "axis") + 0x1 : 0x1
 
@@ -331,21 +339,16 @@ function Base.write(mudata::AbstractMuData; compress::UInt8=0x9)
 end
 
 function write_metadata(parent::Group, mudata::AbstractMuData; compress::UInt8=0x9)
-    write_attr(parent, "obs", disallowmissing(mudata.obs, error=false), index=mudata.obs_names, compress=compress)
-    write_attr(parent, "obsm", mudata.obsm, index=mudata.obs_names, compress=compress)
-    write_attr(parent, "obsp", mudata.obsp, compress=compress)
+    invoke(write_metadata, Tuple{Group, Union{<:AbstractAnnData, <:AbstractMuData}}, parent, mudata, compress=compress)
     write_attr(parent, "obsmap", mudata.obsmap, compress=compress)
-    write_attr(parent, "var", disallowmissing(mudata.var, error=false), index=mudata.var_names, compress=compress)
-    write_attr(parent, "varm", mudata.varm, index=mudata.var_names, compress=compress)
-    write_attr(parent, "varp", mudata.varp, compress=compress)
     write_attr(parent, "varmap", mudata.varmap, compress=compress)
-    write_attr(parent, "uns", mudata.uns, compress=compress)
     write_attribute(parent, "axis", mudata.axis - 0x1)
 end
 
 # FileIO support
-load(f::File{format"h5mu"}; backed::Bool=false) = readh5mu(filename(f), backed=backed)
-save(f::File{format"h5mu"}, data::AbstractMuData; compress::UInt8=0x9) = writeh5mu(filename(f), data, compress=compress)
+FileIO.load(f::FileIO.File{FileIO.format"h5mu"}; backed::Bool=false) = readh5mu(filename(f), backed=backed)
+FileIO.save(f::FileIO.File{FileIO.format"h5mu"}, data::AbstractMuData; compress::UInt8=0x9) =
+    writeh5mu(filename(f), data, compress=compress)
 
 Base.size(mdata::AbstractMuData) = (length(mdata.obs_names), length(mdata.var_names))
 Base.size(mdata::AbstractMuData, d::Integer) = size(mdata)[d]
@@ -684,7 +687,7 @@ function _pull_attr!(
 
     attrmap = getproperty(mdata, Symbol("$(attr)map"))
     globaldf = _verify_global_df(mdata, attr, axis)
-    fake_col = find_unique_colnames(mdata, attr, 0x1)[1]
+    (fake_col,) = find_unique_colnames(mdata, attr, 0x1)
     if isempty(globaldf)
         globaldf[:, fake_col] = Fill(missing, size(mdata, axis))
     end

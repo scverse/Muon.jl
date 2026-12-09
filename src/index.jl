@@ -183,6 +183,7 @@ function Index(elems::AbstractVector{T}) where {T}
     return idx
 end
 
+Base.eltype(::Type{<:AbstractIndex{T}}) where {T} = T
 Base.getindex(idx::AbstractIndex{T}, elem::T) where {T} = getindex(idx, elem, Val(false))
 Base.getindex(idx::AbstractIndex{T}, elem::T, x::Bool) where {T} = getindex(idx, elem, Val(x))
 Base.getindex(idx::AbstractIndex{T}, elem::T, x::Bool, y::Bool) where {T} = getindex(idx, elem, Val(x), Val(y))

@@ -68,10 +68,17 @@ mutable struct AnnData <: AbstractAnnData
 
         # this needs to go first because it's used by size() and size()
         # is used for dimensionalty checks
-        adata.obs, obs_names = read_dataframe(file["obs"])
-        adata.var, var_names = read_dataframe(file["var"])
-        adata.obs_names = Index(obs_names)
-        adata.var_names = Index(var_names)
+        obs = read_dataframe(file["obs"])
+        obs_names_col = metadata(obs, "index")
+        deletemetadata!(obs, "index")
+        adata.obs = obs[!, Not(obs_names_col)]
+        adata.obs_names = Index(obs[!, obs_names_col])
+
+        var = read_dataframe(file["var"])
+        var_names_col = metadata(var, "index")
+        deletemetadata!(var, "index")
+        adata.var = var[!, Not(var_names_col)]
+        adata.var_names = Index(var[!, var_names_col])
 
         # observations
         adata.obsm =
@@ -103,7 +110,7 @@ mutable struct AnnData <: AbstractAnnData
         end
 
         # unstructured
-        adata.uns = haskey(file, "uns") ? read_dict_of_mixed(file["uns"], separate_index=false) : Dict{String, Any}()
+        adata.uns = haskey(file, "uns") ? read_dict_of_mixed(file["uns"]) : Dict{String, Any}()
 
         return adata
     end
@@ -311,18 +318,9 @@ function Base.write(adata::AbstractAnnData; compress::UInt8=0x9)
     write_metadata(file(adata), adata, compress=compress)
 end
 
-function write_metadata(parent::Group, adata::AbstractAnnData; compress::UInt8=0x9)
-    write_attr(parent, "obs", adata.obs, index=adata.obs_names, compress=compress)
-    write_attr(parent, "obsm", adata.obsm, index=adata.obs_names, compress=compress)
-    write_attr(parent, "obsp", adata.obsp, compress=compress)
-    write_attr(parent, "var", adata.var, index=adata.var_names, compress=compress)
-    write_attr(parent, "varm", adata.varm, index=adata.var_names, compress=compress)
-    write_attr(parent, "varp", adata.varp, compress=compress)
-    write_attr(parent, "uns", adata.uns, compress=compress)
-end
 # FileIO support
-load(f::File{format"h5ad"}; backed::Bool=false) = readh5ad(filename(f), backed=backed)
-save(f::File{format"h5ad"}, data::AbstractAnnData; compress::UInt8=0x9) =
+FileIO.load(f::FileIO.File{FileIO.format"h5ad"}; backed::Bool=false) = readh5ad(filename(f), backed=backed)
+FileIO.save(f::FileIO.File{FileIO.format"h5ad"}, data::AbstractAnnData; compress::UInt8=0x9) =
     writeh5ad(filename(f), data, compress=compress)
 
 Base.size(adata::AbstractAnnData) = (length(adata.obs_names), length(adata.var_names))

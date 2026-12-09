@@ -1,17 +1,5 @@
-function read_dataframe(tablegroup::Group; separate_index=true, kwargs...)
+function read_dataframe(tablegroup::Group)
     columns = read_attribute(tablegroup, "column-order")
-
-    if separate_index && has_attribute(tablegroup, "_index")
-        indexdsetname = read_attribute(tablegroup, "_index")
-        rownames = read_auto(tablegroup[indexdsetname])[1]
-
-        if Missing <: eltype(rownames)
-            @warn "Dataframe index for data frame $(object_name(tablegroup)) contains missing values. This is untested and may lead to surprising behavior."
-        end
-    else
-        rownames = nothing
-    end
-
     df = DataFrame()
 
     for col ∈ columns
@@ -22,10 +10,21 @@ function read_dataframe(tablegroup::Group; separate_index=true, kwargs...)
         df[!, col] = column
     end
 
-    return df, rownames
+    if has_attribute(tablegroup, "_index")
+        indexname = read_attribute(tablegroup, "_index")
+        index = read_auto(tablegroup[indexname])
+        df[!, indexname] = index
+
+        if Missing <: eltype(index)
+            @warn "Dataframe index for data frame $(object_name(tablegroup)) contains missing values. This is untested and may lead to surprising behavior."
+        end
+        metadata!(df, "index", indexname, style=:note)
+    end
+
+    return df
 end
 
-function read_matrix(f::Dataset; kwargs...)
+function read_matrix(f::Dataset)
     mat = read(f)
 
     if is_compound(f)
@@ -61,7 +60,7 @@ function read_matrix(f::Dataset; kwargs...)
     return mat
 end
 
-function read_matrix(f::Group; kwargs...)
+function read_matrix(f::Group)
     enctype = read_attribute(f, "encoding-type")
 
     if enctype == "csc_matrix" || enctype == "csr_matrix"
@@ -109,51 +108,51 @@ function read_matrix(f::Group; kwargs...)
     end
 end
 
-function read_nullable_array(f::Group, kwargs...)
+function read_nullable_array(f::Group)
     mask = read_matrix(f["mask"])
     values = read(f["values"])
     return [m ? missing : v for (m, v) ∈ zip(mask, values)]
 end
 
-function read_nullable_boolean_array(f::Group, kwargs...)
+function read_nullable_boolean_array(f::Group)
     mask = read_matrix(f["mask"])
     values = read(f["values"])
     return [m ? missing : v!=0 for (m, v) ∈ zip(mask, values)]
 end
 
-function read_auto(f::Dataset; kwargs...)
+function read_auto(f::Dataset)
     if has_attribute(f, "encoding-type")
         enctype = read_attribute(f, "encoding-type")
         if endswith(enctype, "scalar") || enctype == "string"
-            return read_scalar(f), nothing
+            return read_scalar(f)
         elseif enctype == "null"
-            return nothing, nothing
+            return nothing
         end
     end
-    return read_matrix(f; kwargs...), nothing
+    return read_matrix(f)
 end
-function read_auto(f::Group; kwargs...)
+function read_auto(f::Group)
     if has_attribute(f, "encoding-type")
         enctype = read_attribute(f, "encoding-type")
         if enctype == "dataframe"
-            return read_dataframe(f; kwargs...)
+            return read_dataframe(f)
         elseif endswith(enctype, "matrix") || enctype == "categorical"
-            return read_matrix(f; kwargs), nothing
+            return read_matrix(f)
         elseif enctype == "dict"
-            return read_dict_of_mixed(f; kwargs...), nothing
+            return read_dict_of_mixed(f)
         elseif enctype ∈ ("nullable-integer", "nullable-string-array")
-            return read_nullable_array(f; kwargs...), nothing
+            return read_nullable_array(f)
         elseif enctype == "nullable-boolean"
-            return read_nullable_boolean_array(f; kwargs...), nothing
+            return read_nullable_boolean_array(f)
         else
             error("unknown encoding $enctype")
         end
     else
-        return read_dict_of_mixed_0_1_0(f; kwargs...), nothing
+        return read_dict_of_mixed_0_1_0(f)
     end
 end
 
-function read_dict_of_mixed(f::Group; kwargs...)
+function read_dict_of_mixed(f::Group)
     ret = Dict{
         String,
         Union{
@@ -174,7 +173,7 @@ function read_dict_of_mixed(f::Group; kwargs...)
     encversion = read_attribute(f, "encoding-version")
     if encversion == "0.1.0"
         for k ∈ keys(f)
-            ret[k] = read_auto(f[k]; kwargs...)[1] # assume data frames are properly aligned, so we can discard rownames
+            ret[k] = read_auto(f[k])
         end
     elseif encversion == "0.2.0"
         if has_attribute(f, "dict:keys")
@@ -183,7 +182,7 @@ function read_dict_of_mixed(f::Group; kwargs...)
             keys = read_auto(f["keys"])
         end
         for (i, k) ∈ enumerate(keys)
-            ret[k] = read_auto(f["item_$(i - 1)"]; kwargs...)[1] # assume data frames are properly aligned, so we can discard rownames
+            ret[k] = read_auto(f["item_$(i - 1)"])
         end
     else
         error("unknown encoding version $encversion for dict encoding")
@@ -237,7 +236,7 @@ function write_impl(
     parent::Group,
     name::AbstractString,
     data::AbstractDataFrame;
-    index::AbstractVector{<:AbstractString}=nothing,
+    fallbackindex::AbstractVector{<:AbstractString},
     kwargs...,
 )
     g = create_group(parent, name)
@@ -249,23 +248,17 @@ function write_impl(
         write_impl(g, string(name), column; kwargs...)
     end
 
-    idxname = "_index"
     columns = names(data)
-    if !isnothing(index)
-        while idxname ∈ columns
-            idxname = "_" * idxname
-        end
+
+    if "index" ∈ metadatakeys(data)
+        idxname = metadata(data, "index")
     else
+        idxname = "_index"
         if idxname ∈ columns
-            index = data[!, idxname]
-            select!(data, Not(idxname))
-        else
-            @warn "Data frame $(HDF5.name(parent))/$name does not have an _index column, a row number index will be written"
-            index = collect(1:nrow(data))
+            (idxname,) = find_unique_colnames(Set(names(data)), 0x1)
         end
+        write_impl(g, idxname, fallbackindex; kwargs...)
     end
-    g = parent[name]
-    write_impl(g, idxname, values(index); kwargs...)
     write_attribute(g, "_index", idxname)
 end
 

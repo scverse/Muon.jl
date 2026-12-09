@@ -5,6 +5,8 @@ delete_object(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString) = HDF5
 object_name(obj::Union{HDF5.File, HDF5.Group, HDF5.Dataset}) = HDF5.name(obj)
 
 datatype(t::Type) = HDF5.datatype(t)
+datatype(x::AbstractArray{T}) where {T} = HDF5.datatype(x)
+datatype(x::AbstractString) = HDF5.datatype(x)
 function datatype(::Type{T}) where {T <: AbstractString}
     strdtype = HDF5.API.h5t_copy(HDF5.API.H5T_C_S1)
     HDF5.API.h5t_set_size(strdtype, HDF5.API.H5T_VARIABLE)
@@ -62,6 +64,9 @@ write_impl_array(
     extensible::Bool,
 ) = write_impl_array(parent, name, Array{UInt8}(data), compress, extensible, dtype=datatype(Bool))
 
+array_chunksize(data::AbstractArray) = HDF5.heuristic_chunk(data)
+array_chunksize(data::AbstractArray{<:AbstractString}) = ()
+
 function write_impl_array(
     parent::Union{HDF5.File, HDF5.Group},
     name::AbstractString,
@@ -69,23 +74,24 @@ function write_impl_array(
     compress::UInt8,
     extensible::Bool;
     dtype::HDF5.Datatype=datatype(T),
-) where {T <: Number}
+    encoding_type::String="array",
+) where {T}
     if extensible
         dims = (size(data), Tuple(-1 for _ ∈ 1:ndims(data)))
     else
         dims = size(data)
     end
     if compress > 0x0 && ndims(data) > 0
-        chunksize = HDF5.heuristic_chunk(data)
+        chunksize = array_chunksize(data)
         if length(chunksize) == 0
-            chunksize = Tuple(100 for _ ∈ 1:ndims(data))
+            chunksize = Tuple(min(100, s) for s ∈ size(data))
         end
         d = create_dataset(parent, name, dtype, dims, chunk=chunksize, shuffle=true, deflate=compress)
     else
         d = create_dataset(parent, name, dtype, dims)
     end
 
-    write_attribute(d, "encoding-type", "array")
+    write_attribute(d, "encoding-type", encoding_type)
     write_attribute(d, "encoding-version", "0.2.0")
 
     write_dataset(d, dtype, data)
@@ -99,15 +105,16 @@ function write_impl_array(
     compress::UInt8,
     extensible::Bool,
 )
-    if extensible
-        dims = (size(data), Tuple(-1 for _ ∈ 1:ndims(data)))
-    else
-        dims = size(data)
-    end
-    d, dtype = create_dataset(parent, name, data)
-    write_attribute(d, "encoding-type", "string-array")
-    write_attribute(d, "encoding-version", "0.2.0")
-    write_dataset(d, dtype, data)
+    arr_data = convert(Array{eltype(data)}, data) # HDF5.jl wants Array, not AbstractArray
+    @invoke write_impl_array(
+        parent,
+        name,
+        arr_data::AbstractArray,
+        compress,
+        extensible;
+        dtype=datatype(arr_data),
+        encoding_type="string-array",
+    )
 end
 
 write_impl(
