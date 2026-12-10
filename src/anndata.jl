@@ -68,13 +68,13 @@ mutable struct AnnData <: AbstractAnnData
 
         # this needs to go first because it's used by size() and size()
         # is used for dimensionalty checks
-        obs = read_dataframe(file["obs"])
+        obs = read_auto(file["obs"])
         obs_names_col = metadata(obs, "index")
         deletemetadata!(obs, "index")
         adata.obs = obs[!, Not(obs_names_col)]
         adata.obs_names = Index(obs[!, obs_names_col])
 
-        var = read_dataframe(file["var"])
+        var = read_auto(file["var"])
         var_names_col = metadata(var, "index")
         deletemetadata!(var, "index")
         adata.var = var[!, Not(var_names_col)]

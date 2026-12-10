@@ -1,24 +1,44 @@
-function read_dataframe(tablegroup::Group)
-    columns = read_attribute(tablegroup, "column-order")
+function read_dataframe(g::Group)
+    columns = read_attribute(g, "column-order")
     df = DataFrame()
 
     for col ∈ columns
-        column = read_matrix(tablegroup[col])
+        column = read_auto(g[col])
         if sum(size(column) .> 1) > 1
-            @warn "column $col has more than 1 dimension for data frame $(object_name(tablegroup)), skipping"
+            @warn "column $col has more than 1 dimension for data frame $(object_name(g)), skipping"
         end
         df[!, col] = column
     end
 
-    if has_attribute(tablegroup, "_index")
-        indexname = read_attribute(tablegroup, "_index")
-        index = read_auto(tablegroup[indexname])
+    if has_attribute(g, "_index")
+        indexname = read_attribute(g, "_index")
+        index = read_auto(g[indexname])
         df[!, indexname] = index
 
         if Missing <: eltype(index)
-            @warn "Dataframe index for data frame $(object_name(tablegroup)) contains missing values. This is untested and may lead to surprising behavior."
+            @warn "Dataframe index for data frame $(object_name(g)) contains missing values. This is untested and may lead to surprising behavior."
         end
         metadata!(df, "index", indexname, style=:note)
+    end
+
+    return df
+end
+
+function read_dataframe_0_3_0(g::Group)
+    if has_attribute(g, "df:columns")
+        columns = read_attribute(g, "df:columns")
+    else
+        columns = read_auto(g["columns"])
+    end
+    for (colidx, colname) ∈ columns
+        df[!, colname] = read_aut(g["column_$(colidx - 1)"])
+    end
+    if has_attribute(g, "df:index")
+        idxname = columns[read_attribute(g, "df:index") + 1]
+        if Missing <: eltype(df[!, idxname])
+            @warn "Dataframe index for data frame $(object_name(g)) contains missing values. This is untested and may lead to surprising behavior."
+        end
+        metadata!(df, "index", idxname, style=:note)
     end
 
     return df
@@ -135,7 +155,11 @@ function read_auto(f::Group)
     if has_attribute(f, "encoding-type")
         enctype = read_attribute(f, "encoding-type")
         if enctype == "dataframe"
-            return read_dataframe(f)
+            if has_attribute(f, "encoding-version") && read_attribute(f, "encoding-version") == "0.3.0"
+                return read_dataframe_0_3_0(f)
+            else
+                return read_dataframe(f)
+            end
         elseif endswith(enctype, "matrix") || enctype == "categorical"
             return read_matrix(f)
         elseif enctype == "dict"
