@@ -86,13 +86,13 @@ mutable struct MuData <: AbstractMuData
         obs_names_col = metadata(obs, "index")
         deletemetadata!(obs, "index")
         mdata.obs = obs[!, Not(obs_names_col)]
-        mdata.obs_names = Index(obs[!, obs_names_col])
+        setfield!(mdata, :obs_names, Index(obs[!, obs_names_col]))
 
         var = read_auto(file["var"])
         var_names_col = metadata(var, "index")
         deletemetadata!(var, "index")
         mdata.var = var[!, Not(var_names_col)]
-        mdata.var_names = Index(var[!, var_names_col])
+        setfield!(mdata, :var_names, Index(var[!, var_names_col]))
 
         # Observations
         mdata.obsm =
@@ -168,9 +168,9 @@ mutable struct MuData <: AbstractMuData
         end
 
         mdata.obs = isnothing(obs) ? DataFrame() : obs
-        mdata.obs_names = isnothing(obs_names) ? Index(String[]) : Index(obs_names)
+        setfield!(mdata, :obs_names, isnothing(obs_names) ? Index(String[]) : Index(obs_names))
         mdata.var = isnothing(var) ? DataFrame() : var
-        mdata.var_names = isnothing(var_names) ? Index(String[]) : Index(var_names)
+        setfield!(mdata, :var_names, isnothing(var_names) ? Index(String[]) : Index(var_names))
 
         mdata.obsm = StrAlignedMapping{Tuple{1 => 1}}(mdata, obsm)
         mdata.varm = StrAlignedMapping{Tuple{1 => 2}}(mdata, varm)
@@ -555,7 +555,7 @@ function _update_attr!(mdata::MuData, attr::Symbol, axis::UInt8)
         end
     end
 
-    setproperty!(mdata, namesattr, rownames)
+    setfield!(mdata, namesattr, rownames)
     empty!(map)
     attrm = getproperty(mdata, mattr)
     for mod ∈ keys(mdata.mod)
@@ -1240,4 +1240,45 @@ function _attr_make_unique!(mdata::MuData, attr::Symbol, axis::UInt8, join=('-')
         setfield!(mdata, namesattr, Index(new_names))
     end
     return mdata
+end
+
+function _set_names!(mdata::MuData, attr::Symbol, axis::UInt8, names::AbstractVector{<:AbstractString})
+    namesattr = Symbol(string(attr) * "_names")
+    if axis != mdata.axis && mdata.axis != 0
+        mod_shape_sum = sum(size(mod, axis) for mod ∈ values(mdata.mod))
+    else
+        mod_shape_sum = length(union(String[], getproperty(adata, namesattr) for adata ∈ values(mdata.mod)))
+    end
+    if mod_shape_sum != size(mdata, axis)
+        _update_attr!(mdata, attr, axis)
+    end
+    if length(names) != size(mdata, axis)
+        throw(
+            ArgumentError(
+                "The length of the provided $namesattr ($(length(names))) does not match the length of the MuData object ($(size(mdata, axis))).",
+            ),
+        )
+    end
+
+    setfield!(mdata, namesattr, Index(names))
+    attrmap = getproperty(mdata, Symbol(string(attr) * "map"))
+    for (modname, mod) ∈ mdata.mod
+        newnames = Vector{eltype(names)}(undef, size(mod, axis))
+        modmap = vec(attrmap[modname])
+        mask = modmap .> 0
+        newnames[modmap[mask]] = names[mask]
+        setproperty!(mod, namesattr, newnames)
+    end
+    _update_attr!(mdata, attr, axis)
+    return mdata
+end
+
+function Base.setproperty!(mdata::MuData, s::Symbol, f)
+    if s === :obs_names
+        return _set_names!(mdata, :obs, 0x1, f)
+    elseif s === :var_names
+        return _set_names!(mdata, :var, 0x2, f)
+    else
+        return setfield!(mdata, s, convert(fieldtype(MuData, s), f))
+    end
 end

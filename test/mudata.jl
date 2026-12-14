@@ -461,6 +461,15 @@ end
                     namesfun(md)
                     @test old_names == getproperty(md, onamesattr)
                 end
+                @testset "set names" begin
+                    md = make_mdata(ad1, ad2, ad3, axis=axis)
+                    old_names = Dict(modname => copy(mod.obs_names) for (modname, mod) ∈ md.mod)
+                    md.obs_names = md.obs_names
+                    for (modname, mod) ∈ md.mod
+                        @test mod.obs_names == old_names[modname]
+                    end
+                    @test_throws ArgumentError md.obs_names = ["a", "b", "c"]
+                end
             end
         end
     end
