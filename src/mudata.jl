@@ -1233,7 +1233,7 @@ function _attr_make_unique!(mdata::MuData, attr::Symbol, axis::UInt8, join=('-')
         new_names = Vector{String}(undef, size(mdata, axis))
         attrmap = getproperty(mdata, Symbol(string(attr) * "map"))
         for (modname, mod) ∈ mdata.mod
-            modmap = attrmap[modname]
+            modmap = vec(attrmap[modname])
             mask = modmap .> 0
             new_names[mask] = getproperty(mod, namesattr)[modmap[mask]]
         end
