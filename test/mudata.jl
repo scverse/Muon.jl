@@ -200,45 +200,48 @@ end
 end
 
 @testset "readwrite" begin
-    @testset "$backend" for (readfun, writefun, backend) ∈
-                            ((readh5mu, writeh5mu, "HDF5"), (readzarrmu, writezarrmu, "Zarr"))
-        cmd = md[:, :]
-        tempfile1 = tempname()
-        writefun(tempfile1, cmd)
-        read_md = (@test_logs (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile1, backed=false))
-        read_md_backed = (@test_logs (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile1, backed=true))
+    @testset "$compat" for compat ∈ instances(Muon.WriteCompat)
+        @testset "$backend" for (readfun, writefun, backend) ∈
+                                ((readh5mu, writeh5mu, "HDF5"), (readzarrmu, writezarrmu, "Zarr"))
+            cmd = md[:, :]
+            tempfile1 = tempname()
+            writefun(tempfile1, cmd)
+            read_md = (@test_logs (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile1, backed=false))
+            read_md_backed = (@test_logs (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile1, backed=true))
 
-        @test size(cmd) == size(read_md) == size(read_md_backed)
-        @test cmd.obs_names == read_md.obs_names == read_md_backed.obs_names
-        @test cmd.var_names == read_md.var_names == read_md_backed.var_names
-        @test cmd.obsm == read_md.obsm == read_md_backed.obsm
-        @test isequal(cmd.var, read_md.var)
-        @test isequal(cmd.var, read_md_backed.var)
-        @test isequal(cmd.obs, read_md.obs)
-        @test isequal(cmd.obs, read_md_backed.obs)
-        @test cmd["ad1"].X == read_md["ad1"].X == read_md_backed["ad1"].X
-        @test cmd["ad2"].X == read_md["ad2"].X == read_md_backed["ad2"].X
-        @test cmd["ad1"].var == read_md["ad1"].var == read_md_backed["ad1"].var
-        @test cmd["ad2"].var == read_md["ad2"].var == read_md_backed["ad2"].var
-        @test cmd["ad2"].varm == read_md["ad2"].varm == read_md_backed["ad2"].varm
-        @test cmd["ad2"].layers == read_md["ad2"].layers == read_md_backed["ad2"].layers
-        @test isnothing(read_md.uns["mdtest"])
-        @test isnothing(read_md["ad2"].uns["test"])
+            @test size(cmd) == size(read_md) == size(read_md_backed)
+            @test cmd.obs_names == read_md.obs_names == read_md_backed.obs_names
+            @test cmd.var_names == read_md.var_names == read_md_backed.var_names
+            @test cmd.obsm == read_md.obsm == read_md_backed.obsm
+            @test isequal(cmd.var, read_md.var)
+            @test isequal(cmd.var, read_md_backed.var)
+            @test isequal(cmd.obs, read_md.obs)
+            @test isequal(cmd.obs, read_md_backed.obs)
+            @test cmd["ad1"].X == read_md["ad1"].X == read_md_backed["ad1"].X
+            @test cmd["ad2"].X == read_md["ad2"].X == read_md_backed["ad2"].X
+            @test cmd["ad1"].var == read_md["ad1"].var == read_md_backed["ad1"].var
+            @test cmd["ad2"].var == read_md["ad2"].var == read_md_backed["ad2"].var
+            @test cmd["ad2"].varm == read_md["ad2"].varm == read_md_backed["ad2"].varm
+            @test cmd["ad2"].layers == read_md["ad2"].layers == read_md_backed["ad2"].layers
+            @test isnothing(read_md.uns["mdtest"])
+            @test isnothing(read_md["ad2"].uns["test"])
 
-        cmd["ad3"] = ad3
-        tempfile2 = tempname()
-        writefun(tempfile2, cmd)
-        @test_logs (:warn, warn_msg2) (:warn, warn_msg) (:warn, warn_msg6) update!(cmd)
-        read_md = (@test_logs (:warn, warn_msg2) (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile2, backed=false))
-        read_md_backed =
-            (@test_logs (:warn, warn_msg2) (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile2, backed=true))
-        @test size(cmd) == size(read_md) == size(read_md_backed)
-        @test cmd.obs_names == read_md.obs_names == read_md_backed.obs_names
-        @test cmd.var_names == read_md.var_names == read_md_backed.var_names
-        @test isequal(cmd.var, read_md.var)
-        @test isequal(cmd.var, read_md_backed.var)
-        @test isequal(cmd.obs, read_md.obs)
-        @test isequal(cmd.obs, read_md_backed.obs)
+            cmd["ad3"] = ad3
+            tempfile2 = tempname()
+            writefun(tempfile2, cmd)
+            @test_logs (:warn, warn_msg2) (:warn, warn_msg) (:warn, warn_msg6) update!(cmd)
+            read_md =
+                (@test_logs (:warn, warn_msg2) (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile2, backed=false))
+            read_md_backed =
+                (@test_logs (:warn, warn_msg2) (:warn, warn_msg) (:warn, warn_msg6) readfun(tempfile2, backed=true))
+            @test size(cmd) == size(read_md) == size(read_md_backed)
+            @test cmd.obs_names == read_md.obs_names == read_md_backed.obs_names
+            @test cmd.var_names == read_md.var_names == read_md_backed.var_names
+            @test isequal(cmd.var, read_md.var)
+            @test isequal(cmd.var, read_md_backed.var)
+            @test isequal(cmd.obs, read_md.obs)
+            @test isequal(cmd.obs, read_md_backed.obs)
+        end
     end
 end
 

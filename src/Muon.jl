@@ -39,7 +39,7 @@ export readh5mu,
     var_names_make_unique!,
     obs_names_make_unique!
 export AnnData, MuData
-@compat public write, size, getindex, setindex!, view, set_options, get_option
+@compat public write, size, getindex, setindex!, view, set_options, get_option, WriteCompat
 import Pkg
 # this executes only during precompilation
 let

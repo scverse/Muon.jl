@@ -4,7 +4,7 @@ function read_dataframe(g::Group)
 
     for col ∈ columns
         column = read_auto(g[col])
-        if sum(size(column) .> 1) > 1
+        if sum(size(column) .> 0x1) > 0x1
             @warn "column $col has more than 1 dimension for data frame $(object_name(g)), skipping"
         end
         df[!, col] = column
@@ -30,11 +30,12 @@ function read_dataframe_0_3_0(g::Group)
     else
         columns = read_auto(g["columns"])
     end
-    for (colidx, colname) ∈ columns
-        df[!, colname] = read_aut(g["column_$(colidx - 1)"])
+    df = DataFrame()
+    for (colidx, colname) ∈ enumerate(columns)
+        df[!, colname] = read_auto(g["column_$(colidx - 0x1)"])
     end
     if has_attribute(g, "df:index")
-        idxname = columns[read_attribute(g, "df:index") + 1]
+        idxname = columns[read_attribute(g, "df:index") + 0x1]
         if Missing <: eltype(df[!, idxname])
             @warn "Dataframe index for data frame $(object_name(g)) contains missing values. This is untested and may lead to surprising behavior."
         end
@@ -194,18 +195,18 @@ function read_dict_of_mixed(f::Group)
             Dict,
         },
     }()
-    encversion = read_attribute(f, "encoding-version")
-    if encversion == "0.1.0"
+    encversion = has_attribute(f, "encoding-version") ? read_attribute(f, "encoding-version") : nothing
+    if isnothing(encversion) || encversion == "0.1.0"
         for k ∈ keys(f)
             ret[k] = read_auto(f[k])
         end
     elseif encversion == "0.2.0"
         if has_attribute(f, "dict:keys")
-            keys = read_attribute(f, "dict:keys")
+            keys_ = read_attribute(f, "dict:keys")
         else
-            keys = read_auto(f["keys"])
+            keys_ = read_auto(f["keys"])
         end
-        for (i, k) ∈ enumerate(keys)
+        for (i, k) ∈ enumerate(keys_)
             ret[k] = read_auto(f["item_$(i - 1)"])
         end
     else
@@ -237,13 +238,20 @@ function write_impl(parent::Group, name::AbstractString, data::AbstractDict{<:Ab
     if length(data) > 0
         g = create_group(parent, name)
         write_attribute(g, "encoding-type", "dict")
-        write_attribute(g, "encoding-version", "0.2.0")
-        keys = Vector{keytype(data)}(undef, length(data))
-        for (i, (key, val)) ∈ enumerate(data)
-            write_impl(g, "item_$(i - 1)", val; kwargs...)
-            keys[i] = key
+        if get_option("write_compat") === WriteCompat_0_13
+            write_attribute(g, "encoding-version", "0.1.0")
+            for (key, val) ∈ data
+                write_impl(g, key, val; kwargs...)
+            end
+        else
+            write_attribute(g, "encoding-version", "0.2.0")
+            keys = Vector{keytype(data)}(undef, length(data))
+            for (i, (key, val)) ∈ enumerate(data)
+                write_impl(g, "item_$(i - 1)", val; kwargs...)
+                keys[i] = key
+            end
+            write_attribute(g, "dict:keys", keys)
         end
-        write_attribute(g, "dict:keys", keys)
     end
 end
 
@@ -260,30 +268,62 @@ function write_impl(
     parent::Group,
     name::AbstractString,
     data::AbstractDataFrame;
-    fallbackindex::AbstractVector{<:AbstractString},
+    fallbackindex::Union{AbstractVector{<:AbstractString}, Nothing}=nothing,
     kwargs...,
 )
     g = create_group(parent, name)
     write_attribute(g, "encoding-type", "dataframe")
-    write_attribute(g, "encoding-version", "0.2.0")
-    write_attribute(g, "column-order", names(data))
 
-    for (name, column) ∈ pairs(eachcol(data))
-        write_impl(g, string(name), column; kwargs...)
-    end
+    if get_option("write_compat") === WriteCompat_0_13
+        write_attribute(g, "encoding-version", "0.2.0")
+        write_attribute(g, "column-order", names(data))
 
-    columns = names(data)
-
-    if "index" ∈ metadatakeys(data)
-        idxname = metadata(data, "index")
-    else
-        idxname = "_index"
-        if idxname ∈ columns
-            (idxname,) = find_unique_colnames(Set(names(data)), 0x1)
+        if "index" ∈ metadatakeys(data)
+            idxcolname = metadata(data, "index")
+        elseif !isnothing(fallbackindex)
+            idxcolname = "_index"
+            if columnindex(data, idxcolname) > 0
+                (idxcolname,) = find_unique_colnames(Set(names(data)), 0x1)
+            end
+            write_impl(g, idxcolname, fallbackindex; kwargs...)
+        else
+            throw(ArgumentError("No index found in dataframe and fallbackindex is nothing."))
         end
-        write_impl(g, idxname, fallbackindex; kwargs...)
+
+        for (name, column) ∈ pairs(eachcol(data))
+            write_impl(g, string(name), column; kwargs...)
+        end
+        write_attribute(g, "_index", idxcolname)
+    else
+        write_attribute(g, "encoding-version", "0.3.0")
+        write_attribute(g, "df:shape", collect(size(data)))
+
+        for (i, (name, column)) ∈ enumerate(pairs(eachcol(data)))
+            write_impl(g, "column_$(i - 1)", column; kwargs...)
+        end
+
+        columns = names(data)
+
+        have_idx = false
+        if "index" ∈ metadatakeys(data)
+            idx_idx = findfirst(columns .== metadata(data, "index")) - 0x1
+            have_idx = true
+        elseif !isnothing(fallbackindex)
+            idxcolname = "_index"
+            if columnindex(data, idxcolname) > 0
+                (idxcolname,) = find_unique_colnames(Set(names(data)), 0x1)
+            end
+            write_impl(g, "column_$(ncol(data))", fallbackindex; kwargs...)
+            idx_idx = length(columns)
+            push!(columns, idxcolname)
+            have_idx = true
+        end
+
+        write_attribute(g, "df:columns", columns)
+        if have_idx
+            write_attribute(g, "df:index", idx_idx)
+        end
     end
-    write_attribute(g, "_index", idxname)
 end
 
 write_impl(parent::Group, name::AbstractString, data::SubArray; kwargs...) =
