@@ -522,16 +522,28 @@ function _update_attr!(mdata::MuData, attr::Symbol, axis::UInt8)
         if length(globalcols) == 0 && !allunique(old_rownames)
             @warn "$namesattr is not unique, global $attr is present, and $mapattr is empty. \
                     The update() is not well-defined, verify if global $attr map to the correct modality-specific $attr."
-            globaldata[!, dupidxcol] = index_duplicates(old_rownames)
-            data_mod[!, dupidxcol] = index_duplicates(data_mod[!, idxcol])
-            push!(globalcols, dupidxcol)
         end
+        globaldata[!, dupidxcol] = index_duplicates(old_rownames)
+        data_mod[!, dupidxcol] = index_duplicates(data_mod[!, idxcol])
+        push!(globalcols, dupidxcol)
     end
-    data_mod = outerjoin(data_mod, globaldata, on=globalcols, order=:right, source=sourcecol) # right order to keep the old ordering as much as possible
+
+    if axis == mdata.axis ||
+       mdata.axis == 0 ||
+       size(globaldata, 1) != size(data_mod, 1) ||
+       keys(mdata.mod) != keys(map) ||
+       any(sum(map[modname] .> 0) != size(mod, axis) for (modname, mod) ∈ mdata.mod)
+        order = :right # right order to keep the old ordering as much as possible
+    else
+        order = :left # attr_names renamed in modality on non-shared axis
+        globaldata[!, rowcol] = 1:size(globaldata, 1)
+    end
+    data_mod = outerjoin(data_mod, globaldata, on=globalcols, order=order, source=sourcecol)
 
     deleted_rows = data_mod[!, sourcecol] .== "right_only"
     kept_rows = data_mod[!, sourcecol] .== "both"
     new_rows = (data_mod[!, sourcecol] .== "left_only")
+    old_kept_rows = columnindex(data_mod, rowcol) > 0 ? data_mod[!, rowcol] : kept_rows
     data_mod = data_mod[.~deleted_rows, :]
 
     rownames = Index(data_mod[!, idxcol])
@@ -554,17 +566,25 @@ function _update_attr!(mdata::MuData, attr::Symbol, axis::UInt8)
         attrm[mod] = cmap .> 0
         select!(data_mod, Not(colname))
     end
-    select!(data_mod, names(data_mod) .∉ ((idxcol, dupidxcol, sourcecol),))
+    select!(data_mod, names(data_mod) .∉ ((idxcol, dupidxcol, sourcecol, rowcol),))
     setproperty!(mdata, attr, disallowmissing!(data_mod, error=false))
 
     n_kept_rows = sum(kept_rows)
     n_new_rows = sum(new_rows)
     n_deleted_rows = sum(deleted_rows)
 
-    old_kept_rows = kept_rows[.~new_rows]
+    old_kept_rows = old_kept_rows[.~new_rows]
+    need_reorder = false
+    if Missing <: eltype(old_kept_rows)
+        old_kept_rows = convert(Vector{nonmissingtype(eltype(old_kept_rows))}, old_kept_rows)
+        need_reorder = old_kept_rows != 1:length(old_kept_rows)
+    end
 
     # kept rows have the same ordering as before => no need to reorder anything
-    if length(rownames) != length(old_rownames) || n_kept_rows != length(old_rownames)
+    if length(rownames) != length(old_rownames) ||
+       n_kept_rows != length(old_rownames) ||
+       columnindex(data_mod, rowcol) > 0 ||
+       need_reorder
         if !(
             n_new_rows == 0 # filtered or reordered
             ||
@@ -594,7 +614,7 @@ function _update_attr!(mdata::MuData, attr::Symbol, axis::UInt8)
                         ellipsis = (:) # EllipsisNotation.jl doesn't work with DataFrames
                     end
                     @views attrm[k] = vcat(v[old_kept_rows, ellipsis], chunk)
-                elseif n_deleted_rows > 0
+                elseif n_deleted_rows > 0 || need_reorder
                     @views attrm[k] = v[old_kept_rows, ellipsis]
                 end
             end
@@ -608,9 +628,9 @@ function _update_attr!(mdata::MuData, attr::Symbol, axis::UInt8)
                 bottomright = Fill(missing, n_new_rows, n_new_rows, size(v)[3:end]...)
                 @views attrp[k] = hvcat(2, v[old_kept_rows, old_kept_rows], topright, bottomleft, bottomright)
             end
-        elseif n_deleted_rows > 0
+        elseif n_deleted_rows > 0 || need_reorder
             @inbounds for (k, v) ∈ attrp
-                attrp[k] = v[kept_rows, kept_rows]
+                attrp[k] = v[old_kept_rows, old_kept_rows]
             end
         end
     end
@@ -1166,7 +1186,7 @@ If there are `obs_names` which are the same for multiple modalities, the modalit
 
 See also [`var_names_make_unique!(::MuData)`](@ref), [`obs_names_make_unique!(::AnnData)`](@ref), [`var_names_make_unique!(::AnnData)`](@ref)
 """
-obs_names_make_unique!(mdata::MuData, join=('-')) = attr_make_unique(mdata, :obs, 0x1, join)
+obs_names_make_unique!(mdata::MuData, join=('-')) = _attr_make_unique!(mdata, :obs, 0x1, join)
 
 """
     var_names_make_unique!(mdata::MuData, join='-')
@@ -1177,29 +1197,47 @@ If there are `var_names` which are the same for multiple modalities, the modalit
 
 See also [`obs_names_make_unique!(::MuData)`](@ref), [`obs_names_make_unique!(::AnnData)`](@ref), [`var_names_make_unique!(::AnnData)`](@ref)
 """
-var_names_make_unique!(mdata::MuData, join=('-')) = attr_make_unique(mdata, :obs, 0x2, join)
-function attr_make_unique!(mdata::MuData, attr::Symbol, axis::UInt8, join=('-'))
+var_names_make_unique!(mdata::MuData, join=('-')) = _attr_make_unique!(mdata, :var, 0x2, join)
+
+function _attr_make_unique!(mdata::MuData, attr::Symbol, axis::UInt8, join=('-'))
+    if mdata.axis != 0x3 - axis
+        throw(
+            ArgumentError(
+                "This operation is only supported on MuData objects with `axis=$(3 - axis)`. This MuData has `axis=$(mdata.axis)`.",
+            ),
+        )
+    end
     namesattr = Symbol(string(attr) * "_names")
 
-    if !allunique(getproperty(mdata, namesattr))
-        for ad ∈ values(mdata.mod)
-            attr_make_unique!(ad, namesattr, join)
+    for ad ∈ values(mdata.mod)
+        _attr_make_unique!(ad, namesattr, join)
+    end
+    mods = collect(keys(mdata.mod))
+    have_duplicates = false
+    for i ∈ 1:(length(mods) - 1), j ∈ (i + 1):length(mods)
+        if length(getproperty(mdata.mod[mods[i]], namesattr) ∩ getproperty(mdata.mod[mods[j]], namesattr)) > 0
+            @warn "Modality names will be prepended to $(string(namesattr)) since there are identical $(string(namesattr)) in different modalities."
+            have_duplicates = true
+            break
         end
-        mods = collect(keys(mdata.mod))
-        have_duplicates = false
-        for i ∈ 1:(length(mods) - 1), j ∈ (i + 1):length(mods)
-            if length(getproperty(mdata.mod[mods[i]], namesattr) ∩ getproperty(mdata.mod[mods[j]], namesattr)) > 0
-                @warn "Modality names will be prepended to $(string(namesattr)) since there are identical $(string(namesattr)) in different modalities."
-                have_duplicates = true
-                break
-            end
+    end
+    if have_duplicates
+        for (modname, mod) ∈ mdata.mod
+            getproperty(mod, namesattr) .= modname .* ":" .* getproperty(mod, namesattr)
         end
-        if have_duplicates
-            for (modname, mod) ∈ mdata.mod
-                getproperty(mod, namesattr) .= modname .* ":" .* getproperty(mod, namesattr)
-            end
-            update_attr!(mdata, attr, axis)
+    end
+    mod_sum = sum(size(a, axis) for a ∈ values(mdata.mod))
+    if mod_sum != size(mdata, axis)
+        _update_attr!(mdata, attr, axis)
+    else
+        new_names = Vector{String}(undef, size(mdata, axis))
+        attrmap = getproperty(mdata, Symbol(string(attr) * "map"))
+        for (modname, mod) ∈ mdata.mod
+            modmap = attrmap[modname]
+            mask = modmap .> 0
+            new_names[mask] = getproperty(mod, namesattr)[modmap[mask]]
         end
+        setfield!(mdata, namesattr, Index(new_names))
     end
     return mdata
 end

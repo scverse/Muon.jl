@@ -414,15 +414,52 @@ end
                 @testset "update after obs reordered" begin
                     md = make_mdata(ad1, ad2, ad3, axis=axis)
                     some_obs_names = md.obs_names[begin:2]
-                    true_obsm_values = md.obsm["test"][sort(md.obs_names[some_obs_names, true])]
+                    true_obsm_values = md.obsm["test"][md.obs_names[some_obs_names, true]]
 
                     md.mod["ad1"] = md.mod["ad1"][end:-1:begin, :]
                     update!(md)
 
-                    test_obsm_values = md.obsm["test"][sort(md.obs_names[some_obs_names, true])]
+                    test_obsm_values = md.obsm["test"][md.obs_names[some_obs_names, true]]
 
                     @test test_obsm_values == true_obsm_values
                     @test sum(ismissing.(md.obs[!, "batch"])) == 0
+                end
+                @testset "names_make_unique" begin
+                    md = make_mdata(ad1, ad2, ad3, axis=axis)
+                    namesfun = getfield(Muon, Symbol("$(onamesattr)_make_unique!"))
+                    ad1_names = getproperty(md.mod["ad1"], onamesattr)
+                    ad1_names[2] = ad1_names[1]
+                    namesfun(md)
+                    @test size(md, 0x3 - md.axis) == sum(size(mod, 0x3 - md.axis) for mod ∈ values(md.mod))
+                    @test allunique(getproperty(md, onamesattr))
+
+                    for mod ∈ ("ad1", "ad2")
+                        names = getproperty(md.mod[mod], onamesattr)
+                        names[1] = names[2] = "testname"
+                    end
+                    @test_logs (:info, r"already unique, doing nothing$") (:warn, r"^Modality names will be prepended") namesfun(
+                        md,
+                    )
+                    @test size(md, 0x3 - md.axis) == sum(size(mod, 0x3 - md.axis) for mod ∈ values(md.mod))
+                    @test allunique(getproperty(md, onamesattr))
+                    for (modname, mod) ∈ md.mod
+                        @test allunique(getproperty(mod, onamesattr))
+                        @test all(
+                            name[begin:(length(modname) + 1)] == "$modname:" for name ∈ getproperty(mod, onamesattr)
+                        )
+                    end
+
+                    @test_throws ArgumentError getfield(Muon, Symbol("$(namesattr)_make_unique!"))(md)
+                end
+                @testset "names_make_unique after rename and update" begin
+                    md = make_mdata(ad1, ad2, ad3, axis=axis)
+                    namesfun = getfield(Muon, Symbol("$(onamesattr)_make_unique!"))
+
+                    setproperty!(md.mod["ad2"], onamesattr, ["test_renamed_$i" for i ∈ 1:size(md, oaxis)])
+                    update!(md)
+                    old_names = copy(getproperty(md, onamesattr))
+                    namesfun(md)
+                    @test old_names == getproperty(md, onamesattr)
                 end
             end
         end

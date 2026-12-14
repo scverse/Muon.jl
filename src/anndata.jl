@@ -441,18 +441,6 @@ Base.parentindices(ad::AnnDataView) = (ad.I, ad.J)
 file(ad::AnnDataView) = file(parent(ad))
 
 """
-    var_names_make_unique!(ad::AnnData, join='-')
-
-Make `ad.var_names` unique by appending `join` and sequential numbers
-(1, 2, 3 etc) to duplicate elements, leaving the first unchanged.
-
-See also [`obs_names_make_unique!(::AnnData)`](@ref).
-"""
-function var_names_make_unique!(ad::AnnData, join=('-'))
-    attr_make_unique!(ad, :var_names, join)
-end
-
-"""
     obs_names_make_unique!(ad::AnnData, join='-')
 
 Make `ad.obs_names` unique by appending `join` and sequential numbers
@@ -460,11 +448,19 @@ Make `ad.obs_names` unique by appending `join` and sequential numbers
 
 See also [`var_names_make_unique!(::AnnData)`](@ref).
 """
-function obs_names_make_unique!(ad::AnnData, join=('-'))
-    attr_make_unique!(ad, :obs_names, join)
-end
+obs_names_make_unique!(ad::AnnData, join=('-')) = _attr_make_unique!(ad, :obs_names, join)
 
-function attr_make_unique!(ad::AnnData, namesattr::Symbol, join)
+"""
+    var_names_make_unique!(ad::AnnData, join='-')
+
+Make `ad.var_names` unique by appending `join` and sequential numbers
+(1, 2, 3 etc) to duplicate elements, leaving the first unchanged.
+
+See also [`obs_names_make_unique!(::AnnData)`](@ref).
+"""
+var_names_make_unique!(ad::AnnData, join=('-')) = _attr_make_unique!(ad, :var_names, join)
+
+function _attr_make_unique!(ad::AnnData, namesattr::Symbol, join)
     index = getproperty(ad, namesattr)
     if !allunique(index)
         duplicates = duplicateindices(index)
@@ -497,7 +493,7 @@ function attr_make_unique!(ad::AnnData, namesattr::Symbol, join)
                 """
         end
     else
-        @info "var names are already unique, doing nothing"
+        @info "$namesattr already unique, doing nothing"
     end
     return ad
 end
