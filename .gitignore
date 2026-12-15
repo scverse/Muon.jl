@@ -27,3 +27,7 @@ Manifest-v*.toml
 
 # Directory used by VScode for local settings
 .vscode/
+
+# Created by Preferences.jl when running the test suite
+Preferences.toml
+LocalPreferences.toml

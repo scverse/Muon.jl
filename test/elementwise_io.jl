@@ -39,7 +39,11 @@ metadata!(df, "index", "idx", style=:note)
 
         enc_tests_0_13 = [(Dict("a" => 1), "dict", "0.1.0"), (df, "dataframe", "0.2.0")]
 
-        enc_tests_0_14 = [(Dict("a" => 1), "dict", "0.2.0"), (df, "dataframe", "0.3.0")]
+        enc_tests_0_14 = [
+            (Dict("a" => 1), "dict", "0.2.0"),
+            (df, "dataframe", "0.3.0"),
+            (Muon.Accessor("anndata", "somethingsomething"), "accessor", "0.1.0"),
+        ]
 
         for args ∈ enc_tests
             test_encoding(args...)
@@ -73,20 +77,26 @@ metadata!(df, "index", "idx", style=:note)
             "m" => df,
         )
 
+        outdata_0_14 = Dict("n" => Muon.Accessor("anndata", "somethingsomething"))
+
         @testset "$compat" for compat ∈ instances(Muon.WriteCompat)
+            coutdata = outdata
+            if compat === Muon.WriteCompat_0_14
+                coutdata = merge(coutdata, outdata_0_14)
+            end
             Muon.set_options(write_compat=compat)
-            Muon.write_attr(file, "roundtrip", outdata)
+            Muon.write_attr(file, "roundtrip", coutdata)
             indata = Muon.read_dict_of_mixed(file["roundtrip"])
 
-            @test keys(outdata) == keys(indata)
-            @testset "$k" for k ∈ keys(outdata)
-                @test typeof(outdata[k]) == typeof(indata[k])
+            @test keys(coutdata) == keys(indata)
+            @testset "$k" for k ∈ keys(coutdata)
+                @test typeof(coutdata[k]) == typeof(indata[k])
 
                 # special case to deal with missing
-                if isa(outdata[k], AbstractArray) && Missing <: eltype(outdata[k])
-                    @test all(outdata[k] .=== indata[k])
+                if isa(coutdata[k], AbstractArray) && Missing <: eltype(outdata[k])
+                    @test all(coutdata[k] .=== indata[k])
                 else
-                    @test outdata[k] == indata[k]
+                    @test coutdata[k] == indata[k]
                 end
             end
 

@@ -1,3 +1,8 @@
+struct Accessor # this is only for allowing lossless roundtrips
+    project::String
+    json::String
+end
+
 function read_dataframe(g::Group)
     columns = read_attribute(g, "column-order")
     df = DataFrame()
@@ -148,6 +153,8 @@ function read_auto(f::Dataset)
             return read_scalar(f)
         elseif enctype == "null"
             return nothing
+        elseif enctype == "accessor" && read_attribute(f, "encoding-version") == "0.1.0"
+            return Accessor(read_attribute(f, "accessor-project"), read_scalar(f))
         end
     end
     return read_matrix(f)
@@ -193,6 +200,7 @@ function read_dict_of_mixed(f::Group)
             <:Number,
             Nothing,
             Dict,
+            Accessor,
         },
     }()
     encversion = has_attribute(f, "encoding-version") ? read_attribute(f, "encoding-version") : nothing
@@ -222,16 +230,27 @@ function write_attr(parent::Group, name::AbstractString, data; kwargs...)
     write_impl(parent, name, data; kwargs...)
 end
 
-function write_impl(parent::Group, name::AbstractString, data::Union{<:Number}; kwargs...)
+function write_impl(parent::Group, name::AbstractString, data::Number; kwargs...)
     dset = write_scalar(parent, name, data)
     write_attribute(dset, "encoding-type", "numeric-scalar")
     write_attribute(dset, "encoding-version", "0.2.0")
 end
 
-function write_impl(parent::Group, name::AbstractString, data::Union{<:AbstractString}; kwargs...)
+function write_impl(parent::Group, name::AbstractString, data::AbstractString; kwargs...)
     dset = write_scalar(parent, name, data)
     write_attribute(dset, "encoding-type", "string")
     write_attribute(dset, "encoding-version", "0.2.0")
+end
+
+function write_impl(parent::Group, name::AbstractString, data::Accessor; kwargs...)
+    if get_option("write_compat") === WriteCompat_0_13
+        @warn "Accessor found in data, but writing in compatibility profile $WriteCompat_0_13, which does not support accessors. Skipping accessor."
+    else
+        dset = write_scalar(parent, name, data.json)
+        write_attribute(dset, "encoding-type", "accessor")
+        write_attribute(dset, "encoding-version", "0.1.0")
+        write_attribute(dset, "accessor-project", data.project)
+    end
 end
 
 function write_impl(parent::Group, name::AbstractString, data::AbstractDict{<:AbstractString, <:Any}; kwargs...)
