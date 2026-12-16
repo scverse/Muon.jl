@@ -2,6 +2,7 @@
 
 # Muon for Julia
 
+[![](https://img.shields.io/badge/docs-stable-blue.svg)](https://scverse.github.io/Muon.jl/stable)
 [![](https://img.shields.io/badge/docs-dev-blue.svg)](https://scverse.github.io/Muon.jl/dev)
 
 Muon is originally [a Python library to work with multimodal data](https://github.com/scverse/muon). `Muon.jl` brings the ability to work with the same data structures to Julia.
