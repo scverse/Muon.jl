@@ -305,7 +305,9 @@ function Base.write(parent::Group, adata::AbstractAnnData; compress::UInt8=0x9)
     if parent === file(adata)
         write(adata, compress=compress)
     else
-        write_attr(parent, "X", adata.X, compress=compress)
+        if !isnothing(adata.X) || isbacked(adata)
+            write_attr(parent, "X", adata.X, compress=compress)
+        end
         write_attr(parent, "layers", adata.layers, compress=compress)
         write_metadata(parent, adata, compress=compress)
     end
