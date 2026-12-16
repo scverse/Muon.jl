@@ -1,6 +1,11 @@
 """Write compatibiliy profiles.
 
 These correspond to the respective [AnnData](https://anndata.scverse.org) versions.
+
+# Members
+
+- `WriteCompat_0_13`
+- `WriteCompat_0_14`
 """
 @enum WriteCompat begin
     WriteCompat_0_13
