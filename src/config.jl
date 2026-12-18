@@ -12,7 +12,7 @@ These correspond to the respective [AnnData](https://anndata.scverse.org) versio
     WriteCompat_0_14
 end
 
-function Base.convert(String, x::WriteCompat)
+function Base.convert(::Type{String}, x::WriteCompat)
     if x === WriteCompat_0_13
         return "0.13"
     elseif x == WriteCompat_0_14
