@@ -76,18 +76,27 @@ function write_impl_array(
     encoding_type::String="array",
 ) where {T}
     if extensible
-        dims = (size(data), Tuple(-1 for _ ∈ 1:ndims(data)))
+        dims, max_dims = size(data), Tuple(HDF5.UNLIMITED for _ ∈ 1:ndims(data))
     else
-        dims = size(data)
+        dims, max_dims = size(data), nothing
     end
     if compress > 0x0 && ndims(data) > 0
         chunksize = array_chunksize(data)
         if length(chunksize) == 0
             chunksize = Tuple(min(100, s) for s ∈ size(data))
         end
-        d = create_dataset(parent, name, dtype, dims, chunk=chunksize, shuffle=true, deflate=compress)
+        d = create_dataset(
+            parent,
+            name,
+            dtype,
+            dims,
+            max_dims=max_dims,
+            chunk=chunksize,
+            shuffle=true,
+            deflate=compress,
+        )
     else
-        d = create_dataset(parent, name, dtype, dims)
+        d = create_dataset(parent, name, dtype, dims, max_dims=max_dims)
     end
 
     write_attribute(d, "encoding-type", encoding_type)
