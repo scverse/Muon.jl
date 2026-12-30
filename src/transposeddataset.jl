@@ -3,21 +3,23 @@
 # using h5py are transposed in Julia and vice versa. To guarantee compatibility for backed files,
 # we need an additional translation layer that transposes array accesses
 
-struct TransposedDataset{G <: Dataset, T, N} <: AbstractArray{T, N}
+struct TransposedDataset{G <: Union{HDF5DiskArrays.Dataset, ZArray}, T, N} <: AbstractArray{T, N}
     dset::G
 
-    function TransposedDataset(dset::Dataset)
+    function TransposedDataset(dset::Union{HDF5DiskArrays.Dataset, ZArray})
         return new{typeof(dset), eltype(dset), ndims(dset)}(dset)
     end
 end
 
-function Base.getproperty(dset::TransposedDataset{HDF5.Dataset}, s::Symbol)
+TransposedDataset(dset::HDF5.Dataset) = TransposedDataset(HDF5DiskArrays.Dataset(dset))
+
+function Base.getproperty(dset::TransposedDataset{HDF5DiskArrays.Dataset}, s::Symbol)
     if s === :id
-        return getfield(dset, :dset).id
+        return parent(getfield(dset, :dset)).id
     elseif s === :file
-        return getfield(dset, :dset).file
+        return parent(getfield(dset, :dset)).file
     elseif s === :xfer
-        return getfield(dset, :dset).xfer
+        return parent(getfield(dset, :dset)).xfer
     else
         return getfield(dset, s)
     end
@@ -33,18 +35,18 @@ function Base.getproperty(dset::TransposedDataset{<:ZArray}, s::Symbol)
     end
 end
 
-HDF5.filename(dset::TransposedDataset{HDF5.Dataset}) = HDF5.filename(dset.dset)
+HDF5.filename(dset::TransposedDataset{HDF5DiskArrays.Dataset}) = HDF5.filename(parent(dset.dset))
 HDF5.copy_object(src_obj::TransposedDataset, dst_parent::Union{HDF5.File, HDF5.Group}, dst_path::AbstractString) =
     copy_object(src_obj.dset, dst_parent, dst_path)
-Base.isvalid(dset::TransposedDataset{HDF5.Dataset}) = isvalid(dset.dset)
+Base.isvalid(dset::TransposedDataset{HDF5DiskArrays.Dataset}) = isvalid(dset.dset)
 Base.isvalid(dset::TransposedDataset{<:ZArray}) = true
-function HDF5.readmmap(dset::TransposedDataset{HDF5.Dataset}, ::Type{T}) where {T}
-    return HDF5.readmmap(dset.dset, T)'
+function HDF5.readmmap(dset::TransposedDataset{HDF5DiskArrays.Dataset}, ::Type{T}) where {T}
+    return HDF5.readmmap(parent(dset.dset), T)'
 end
-HDF5.ismmappable(dset::TransposedDataset{HDF5.Dataset}) = HDF5.ismmappable(dset.dset)
-HDF5.iscontiguous(dset::TransposedDataset{HDF5.Dataset}) = HDF5.iscontiguous(dset.dset)
+HDF5.ismmappable(dset::TransposedDataset{HDF5DiskArrays.Dataset}) = HDF5.ismmappable(parent(dset.dset))
+HDF5.iscontiguous(dset::TransposedDataset{HDF5DiskArrays.Dataset}) = HDF5.iscontiguous(parent(dset.dset))
 
-Base.to_index(A::HDF5.Dataset, I::AbstractUnitRange{<:Unsigned}) = Base.to_index(A, UnitRange{Int}(I)) # hyperslab only supports Int indexes
+Base.to_index(A::HDF5DiskArrays.Dataset, I::AbstractUnitRange{<:Unsigned}) = Base.to_index(A, UnitRange{Int}(I)) # hyperslab only supports Int indexes
 Base.ndims(dset::TransposedDataset) = ndims(dset.dset)
 Base.size(dset::TransposedDataset) = reverse(size(dset.dset))
 Base.size(dset::TransposedDataset, d::Integer) = size(dset.dset, ndims(dset.dset) - d + 1)
@@ -52,7 +54,8 @@ Base.size(dset::TransposedDataset, d::Integer) = size(dset.dset, ndims(dset.dset
 Base.lastindex(dset::TransposedDataset) = length(dset)
 Base.lastindex(dset::TransposedDataset, d::Int) = size(dset, d)
 HDF5.datatype(dset::TransposedDataset) = datatype(dset.dset)
-Base.read(dset::TransposedDataset) = read_matrix(dset.dset)
+Base.read(dset::TransposedDataset{<:ZArray}) = read_matrix(dset.dset)
+Base.read(dset::TransposedDataset{<:HDF5DiskArrays.Dataset}) = read_matrix(parent(dset.dset))
 
 Base.getindex(dset::TransposedDataset, i::Integer) = getindex(dset.dset, to_indices(dset, (CartesianIndices(dset)[i],)))
 
@@ -75,50 +78,8 @@ function Base.getindex(dset::TransposedDataset, I...)
         dims[emptydims] .= UInt8(0)
         @inbounds return Array{T, N}(undef, dims...)[I...]
     end
-    return _getindex(dset, I)
-end
-
-function _getindex(dset::TransposedDataset{<:ZArray}, I)
     mat = getindex(dset.dset, reverse(I)...)
     return ndims(mat) == 1 ? mat : mat'
-end
-
-function _getindex(dset::TransposedDataset{HDF5.Dataset, T, N}, I) where {T, N}
-    # HDF5.Dataset doesn't support indexing with integer arrays
-    vectordims = findall(x -> !(x isa AbstractRange) && x isa AbstractVector{<:Integer}, I)
-    @inbounds if length(vectordims) > 0
-        dims = Vector{Int}(undef, length(I))
-        for (i, j) ∈ enumerate(I)
-            dims[i] = (j isa Colon) ? size(dset, i) : length(j) # Colon doesn't support length
-        end
-        _ndims = length(dims)
-        mat = Array{T, N}(undef, dims...)
-        outidx = Vector{Union{Colon, Int}}(undef, _ndims)
-        dims_todrop = Vector{Int}()
-        for (i, j) ∈ enumerate(I)
-            if j isa Number
-                push!(dims_todrop, i)
-                outidx[i] = 1
-            else
-                outidx[i] = (:)
-            end
-        end
-        outidx[vectordims] .= 0
-        inidx = Vector{Union{typeof.(I)..., (eltype(I[i]) for i ∈ vectordims)...}}(undef, _ndims)
-        inidx .= reverse(I)
-
-        for ix ∈ Iterators.product((1:length(I[i]) for i ∈ vectordims)...)
-            for (i, j) ∈ enumerate(ix)
-                outidx[vectordims[i]] = j
-                inidx[_ndims - vectordims[i] + 1] = I[vectordims[i]][j]
-            end
-            mat[outidx...] = dset.dset[inidx...]
-        end
-        return dropdims(mat, dims=Tuple(dims_todrop))
-    else
-        mat = getindex(dset.dset, reverse(I)...)
-        return ndims(mat) == 1 ? mat : mat'
-    end
 end
 
 Base.setindex!(dset::TransposedDataset, v, i::Int) = setindex!(dset.dset, v, ndims(dset.dset) - d + 1)
@@ -137,7 +98,7 @@ end
 
 Base.eachindex(dset::TransposedDataset) = CartesianIndices(size(dset))
 
-function Base.show(io::IO, dset::TransposedDataset{HDF5.Dataset})
+function Base.show(io::IO, dset::TransposedDataset{HDF5DiskArrays.Dataset})
     if isvalid(dset)
         print(
             io,

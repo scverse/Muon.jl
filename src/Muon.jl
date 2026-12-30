@@ -6,6 +6,7 @@ import LinearAlgebra: Adjoint
 
 using EllipsisNotation
 using HDF5
+import HDF5DiskArrays
 using Zarr
 import ZarrCore
 using DataFrames
