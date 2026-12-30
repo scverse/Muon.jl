@@ -1,7 +1,6 @@
+backed_matrix(obj::HDF5.Dataset) = backed_matrix(HDF5DiskArrays.Dataset(obj))
 create_group(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString) = HDF5.create_group(parent, name)
-
 delete_object(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString) = HDF5.delete_object(parent, name)
-
 object_name(obj::Union{HDF5.File, HDF5.Group, HDF5.Dataset}) = HDF5.name(obj)
 
 datatype(t::Type) = HDF5.datatype(t)
@@ -120,9 +119,11 @@ end
 write_impl(
     parent::Union{HDF5.File, HDF5.Group},
     name::AbstractString,
-    data::Union{HDF5.Dataset, SparseDataset, TransposedDataset};
+    data::Union{<:HDF5.Dataset, <:SparseDataset};
     kwargs...,
 ) = copy_object(data, parent, name)
+write_impl(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString, data::HDF5DiskArrays.Dataset; kwargs...) =
+    write_impl(parent, name, parent(data); kwargs...)
 
 function write_impl(
     parent::Union{HDF5.File, HDF5.Group},

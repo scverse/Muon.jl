@@ -9,7 +9,11 @@ function Base.sort!(idx::AbstractArray, vals::AbstractArray...)
 end
 
 backed_matrix(obj::Group) = SparseDataset(obj)
-backed_matrix(obj::Dataset) = TransposedDataset(obj)
+# Julia stores arrays in column-major order, whereas NumPy stores arrays in row-major order.
+# Both languages save arrays to HDF5 following their memory layout, so arrays that were saved
+# using h5py are transposed in Julia and vice versa. To guarantee compatibility for backed files,
+# we need a PermutedDimsArray
+backed_matrix(obj::AbstractDiskArray) = PermutedDimsArray(obj, ndims(obj):-1:1)
 
 function hdf5_object_name(obj::Union{HDF5.File, HDF5.Group, HDF5.Dataset})
     name = HDF5.name(obj)

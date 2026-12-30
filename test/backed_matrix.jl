@@ -10,8 +10,7 @@ spmatrix = sprand(20, 20, 0.3)
 matrix = rand(20, 20)
 
 @testset "$backend" for (file, backend) ∈ ((h5file, "HDF5"), (zarrfile, "Zarr"))
-    for (mat, T, name, issparse) ∈
-        ((spmatrix, Muon.SparseDataset, "sparse", true), (matrix, Muon.TransposedDataset, "transposed", false))
+    for (mat, name, issparse) ∈ ((spmatrix, "sparse", true), (matrix, "transposed", false))
         mat_t = mat'
 
         Muon.write_attr(file, "mat", mat)
@@ -23,12 +22,12 @@ matrix = rand(20, 20)
         end
 
         @testset "$name dataset" begin
-            dset = T(file["mat"])
-            dset_t = T(file["mat_t"])
+            dset = Muon.backed_matrix(file["mat"])
+            dset_t = Muon.backed_matrix(file["mat_t"])
 
             @testset "full read" begin
-                @test read(dset) == mat
-                @test read(dset_t) == mat_t
+                @test dset == mat
+                @test dset_t == mat_t
             end
 
             # double nesting to have more compact output in case someting fails
