@@ -1,7 +1,6 @@
+backed_matrix(obj::HDF5.Dataset) = backed_matrix(HDF5DiskArrays.Dataset(obj))
 create_group(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString) = HDF5.create_group(parent, name)
-
 delete_object(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString) = HDF5.delete_object(parent, name)
-
 object_name(obj::Union{HDF5.File, HDF5.Group, HDF5.Dataset}) = HDF5.name(obj)
 
 datatype(t::Type) = HDF5.datatype(t)
@@ -77,18 +76,27 @@ function write_impl_array(
     encoding_type::String="array",
 ) where {T}
     if extensible
-        dims = (size(data), Tuple(-1 for _ ∈ 1:ndims(data)))
+        dims, max_dims = size(data), Tuple(HDF5.UNLIMITED for _ ∈ 1:ndims(data))
     else
-        dims = size(data)
+        dims, max_dims = size(data), nothing
     end
     if compress > 0x0 && ndims(data) > 0
         chunksize = array_chunksize(data)
         if length(chunksize) == 0
             chunksize = Tuple(min(100, s) for s ∈ size(data))
         end
-        d = create_dataset(parent, name, dtype, dims, chunk=chunksize, shuffle=true, deflate=compress)
+        d = create_dataset(
+            parent,
+            name,
+            dtype,
+            dims,
+            max_dims=max_dims,
+            chunk=chunksize,
+            shuffle=true,
+            deflate=compress,
+        )
     else
-        d = create_dataset(parent, name, dtype, dims)
+        d = create_dataset(parent, name, dtype, dims, max_dims=max_dims)
     end
 
     write_attribute(d, "encoding-type", encoding_type)
@@ -120,9 +128,11 @@ end
 write_impl(
     parent::Union{HDF5.File, HDF5.Group},
     name::AbstractString,
-    data::Union{HDF5.Dataset, SparseDataset, TransposedDataset};
+    data::Union{<:HDF5.Dataset, <:SparseDataset};
     kwargs...,
 ) = copy_object(data, parent, name)
+write_impl(parent::Union{HDF5.File, HDF5.Group}, name::AbstractString, data::HDF5DiskArrays.Dataset; kwargs...) =
+    write_impl(parent, name, parent(data); kwargs...)
 
 function write_impl(
     parent::Union{HDF5.File, HDF5.Group},

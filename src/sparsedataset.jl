@@ -1,6 +1,3 @@
-# a normal HDF5 dataset is not a subtype of AbstractArray, but then again HDF5.jl does not perform
-# ahead-of-time bounds checking. checkbounds() and CartesianIndices are only defined for AbstractArrays
-# and I don't want to also reimplement those
 struct SparseDataset{G <: Group, T} <: AbstractArray{T, 2}
     group::G
     csr::Bool
@@ -145,7 +142,7 @@ Base.getindex(dset::SparseDataset, I::AbstractUnitRange, ::Colon) = dset[I, 1:si
 
 Base.getindex(dset::SparseDataset, ::Colon, J::AbstractUnitRange) = dset[1:size(dset, 1), J]
 
-function _getindex(dset, i::Integer, J::AbstractUnitRange)
+function _getindex(dset::SparseDataset, i::Integer, J::AbstractUnitRange)
     colptr = getcolptr(dset)
     c1, c2 = colptr[first(J)] + 1, colptr[last(J) + 1]
     rows = rowvals(dset)[c1:c2] .+ true
@@ -173,7 +170,7 @@ function _getindex(dset, i::Integer, J::AbstractUnitRange)
     return SparseVector(length(J), cols, data)
 end
 
-function _getindex(dset, I::AbstractUnitRange, j::Integer)
+function _getindex(dset::SparseDataset, I::AbstractUnitRange, j::Integer)
     colptr = getcolptr(dset)
     c1, c2 = colptr[j] + 1, colptr[j + 1]
     rows = rowvals(dset)[c1:c2] .+ true
@@ -184,7 +181,7 @@ function _getindex(dset, I::AbstractUnitRange, j::Integer)
     return SparseVector(length(I), rows[rowidx] .- first(I) .+ true, data)
 end
 
-function _getindex(dset, i::Integer, ::Colon)
+function _getindex(dset::SparseDataset, i::Integer, ::Colon)
     rows = read(rowvals(dset))
     nz = nonzeros(dset)
     rowidx = findall(x -> x + 1 == i, rows)
@@ -206,7 +203,7 @@ function _getindex(dset, i::Integer, ::Colon)
     return SparseVector(rawsize(dset)[2], cols, data)
 end
 
-function _getindex(dset, ::Colon, j::Integer)
+function _getindex(dset::SparseDataset, ::Colon, j::Integer)
     colptr = getcolptr(dset)
     rows = read(rowvals(dset))
     c1, c2 = colptr[j] + 1, colptr[j + 1]

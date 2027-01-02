@@ -6,8 +6,10 @@ import LinearAlgebra: Adjoint
 
 using EllipsisNotation
 using HDF5
+using HDF5DiskArrays
 using Zarr
 import ZarrCore
+using DiskArrays: AbstractDiskArray
 using DataFrames
 using CategoricalArrays
 using StructArrays
@@ -54,7 +56,6 @@ include("config.jl")
 include("typedefs.jl")
 include("index.jl")
 include("sparsedataset.jl")
-include("transposeddataset.jl")
 include("common_io.jl")
 include("hdf5_io.jl")
 include("zarr_io.jl")
